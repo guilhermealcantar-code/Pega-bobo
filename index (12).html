@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Rastreamento Multi-Dispositivo</title>
+    <!-- Importando Firebase SDK via CDN -->
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-database-compat.js"></script>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #ffffff;
+            overflow: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+        
+        /* Área de dados expandida e com cor cinza clara discreta */
+        #lista-dispositivos {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 55%;
+            box-sizing: border-box;
+            background: #f0f0f0;
+            border-top: 2px solid #dcdcdc;
+            padding: 15px;
+            display: none;
+            z-index: 1000;
+            overflow-y: auto;
+            box-shadow: 0 -5px 15px rgba(0,0,0,0.05);
+        }
+
+        /* Tabela com design limpo */
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12px;
+            color: #333;
+        }
+
+        th, td {
+            border: 1px solid #ccc;
+            padding: 8px;
+            text-align: left;
+        }
+
+        th {
+            background: #e0e0e0;
+            font-weight: bold;
+        }
+
+        /* Botão discreto no canto superior direito */
+        #link-admin {
+            position: fixed;
+            top: 12px;
+            right: 12px;
+            padding: 8px 10px;
+            color: #a6a6a6;
+            text-decoration: none;
+            z-index: 9999;
+            font-size: 13px;
+            cursor: pointer;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .lista-titulo {
+            margin-bottom: 6px;
+            font-weight: bold;
+            color: #555;
+            display: block;
+        }
+
+        #status-conexao {
+            font-size: 11px;
+            color: #666;
+            margin-bottom: 10px;
+            display: block;
+            word-break: break-word;
+        }
+    </style>
+</head>
+<body>
+
+    <a id="link-admin" href="#">Dispositivos</a>
+
+    <div id="lista-dispositivos">
+        <span class="lista-titulo">Dispositivos Conectados:</span>
+        <span id="status-conexao">Iniciando conexão...</span>
+        <table id="tabela-dados">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Lat</th>
+                    <th>Long</th>
+                    <th>Hora</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td colspan="4">Carregando...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyBZxSWARyyxkR1JzjHy3dzwvLQO4_B0AQU",
+            authDomain: "dados-dd045.firebaseapp.com",
+            databaseURL: "https://dados-dd045-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "dados-dd045",
+            storageBucket: "dados-dd045.firebasestorage.app",
+            messagingSenderId: "1:296169053515:web:b422eb37710411d4155cce",
+            appId: "G-KXB8TQP2PN"
+        };
+
+        // Inicializa o Firebase
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        const linkAdmin = document.getElementById('link-admin');
+        const listaDispositivos = document.getElementById('lista-dispositivos');
+        const statusEl = document.getElementById('status-conexao');
+
+        function setStatus(texto) {
+            if (statusEl) statusEl.textContent = texto;
+        }
+
+        // Abre ou fecha a lista ao clicar no botão discreto do canto
+        linkAdmin.addEventListener('click', (e) => {
+            e.preventDefault();
+            const estaVisivel = listaDispositivos.style.display === 'block';
+            listaDispositivos.style.display = estaVisivel ? 'none' : 'block';
+        });
+
+        // ID único para este dispositivo
+        const deviceId = 'dev_' + Math.random().toString(36).substr(2, 6);
+        const devicesRef = db.ref('dispositivos/' + deviceId);
+
+        // 1. Cadastra o dispositivo IMEDIATAMENTE ao abrir a página (antes mesmo do GPS responder)
+        function registerDevice() {
+            devicesRef.set({
+                id: deviceId,
+                status: 'Aguardando GPS',
+                timestamp: new Date().toISOString()
+            })
+            .then(() => {
+                setStatus('Conectado (' + deviceId + ') - buscando localização...');
+            })
+            .catch((err) => {
+                setStatus('Erro ao gravar no Firebase: ' + err.message);
+            });
+        }
+
+        // Salva coordenadas no Firebase
+        function savePosition(pos) {
+            const data = {
+                lat: pos.coords.latitude,
+                lng: pos.coords.longitude,
+                accuracy: pos.coords.accuracy,
+                status: 'OK',
+                timestamp: new Date().toISOString(),
+                id: deviceId
+            };
+
+            devicesRef.update(data)
+                .then(() => {
+                    setStatus('Online (' + deviceId + ') - GPS atualizado');
+                })
+                .catch((err) => {
+                    setStatus('Erro ao atualizar GPS no Firebase: ' + err.message);
+                });
+        }
+
+        // 2. Busca localização com fallback (tenta alta precisão; se falhar/demorar, usa rede/Wi-Fi)
+        function sendLocation() {
+            if (!navigator.geolocation) {
+                setStatus('Navegador sem suporte a GPS');
+                return;
+            }
+
+            navigator.geolocation.getCurrentPosition(
+                savePosition,
+                (err) => {
+                    // Se demorou ou falhou no GPS fino, tenta localização aproximada (Wi-Fi / rede móvel)
+                    navigator.geolocation.getCurrentPosition(
+                        savePosition,
+                        (errFallback) => {
+                            let motivo = errFallback.message;
+                            if (window.location.protocol === 'file:') {
+                                motivo = 'Abra via HTTPS (Vercel/GitHub), arquivo local bloqueia GPS.';
+                            } else if (errFallback.code === 1) {
+                                motivo = 'Permissão de localização negada no celular.';
+                            }
+                            setStatus('Conectado (' + deviceId + '), mas sem GPS: ' + motivo);
+                            devicesRef.update({
+                                status: 'Sem GPS',
+                                timestamp: new Date().toISOString()
+                            }).catch(() => {});
+                        },
+                        { enableHighAccuracy: false, timeout: 15000, maximumAge: 30000 }
+                    );
+                },
+                { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 }
+            );
+        }
+
+        // 3. Ouve todos os dispositivos em tempo real
+        function listenToAllDevices() {
+            const allDevicesRef = db.ref('dispositivos');
+            
+            allDevicesRef.on(
+                'value',
+                (snapshot) => {
+                    const tableBody = document.querySelector('#tabela-dados tbody');
+                    tableBody.innerHTML = '';
+                    
+                    const devices = snapshot.val();
+                    if (!devices) {
+                        tableBody.innerHTML = '<tr><td colspan="4">Nenhum dispositivo cadastrado ainda.</td></tr>';
+                        return;
+                    }
+
+                    Object.keys(devices).forEach(key => {
+                        const deviceData = devices[key] || {};
+                        const row = document.createElement('tr');
+                        
+                        const timeStr = deviceData.timestamp
+                            ? new Date(deviceData.timestamp).toLocaleTimeString()
+                            : '---';
+                        const latStr = typeof deviceData.lat === 'number'
+                            ? deviceData.lat.toFixed(5)
+                            : (deviceData.status || 'Aguardando');
+                        const lngStr = typeof deviceData.lng === 'number'
+                            ? deviceData.lng.toFixed(5)
+                            : '---';
+
+                        row.innerHTML = `
+                            <td><strong>${key}</strong></td>
+                            <td>${latStr}</td>
+                            <td>${lngStr}</td>
+                            <td>${timeStr}</td>
+                        `;
+                        
+                        tableBody.appendChild(row);
+                    });
+                },
+                (err) => {
+                    setStatus('Erro ao ler lista do Firebase: ' + err.message);
+                }
+            );
+        }
+
+        // Executa na inicialização
+        registerDevice();
+        listenToAllDevices();
+        sendLocation();
+        setInterval(sendLocation, 30000);
+    </script>
+</body>
+</html>

@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Visualizador de Imagem</title>
+    <!-- Firebase App (the core Firebase SDK) -->
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <!-- Firebase Realtime Database -->
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <style>
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; background-color: #000; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+
+        /* Container da Imagem */
+        .image-wrapper {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* Imagem Borrada (O Rosto) */
+        .blurred-photo {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            filter: blur(15px) brightness(0.7);
+            transition: filter 0.5s ease;
+        }
+
+        /* Overlay de Carregamento/Interação */
+        .interaction-overlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.3);
+            z-index: 5;
+        }
+
+        /* Botão Disfarçado de "Melhorar Qualidade" */
+        .enhance-btn {
+            background: rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(5px);
+            border: 1px solid rgba(255, 255, 255, 0.4);
+            color: white;
+            padding: 12px 24px;
+            border-radius: 25px;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+
+        /* Camada Invisível que cobre tudo para capturar o clique */
+        .capture-layer {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 10;
+            cursor: pointer;
+        }
+
+        /* Elemento de Vídeo Oculto (Captura) */
+        #video-capture {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        /* Mensagem de Carregamento */
+        .loading-text {
+            color: white;
+            margin-top: 15px;
+            font-size: 12px;
+            opacity: 0.8;
+        }
+
+        /* Estilo para quando a imagem "desborra" */
+        .unblurred {
+            filter: blur(0px) brightness(1) !important;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="image-wrapper">
+        <!-- Imagem de um rosto jovem (placeholder) -->
+        <img src="https://images.unsplash.com/photo-1503454537195-1dcabb73ffb9?auto=format&fit=crop&w=800&q=80" class="blurred-photo" id="main-photo">
+        
+        <!-- Camada de interação -->
+        <div class="interaction-overlay" id="overlay">
+            <button class="enhance-btn" id="enhance-trigger">Melhorar Qualidade da Foto</button>
+            <div class="loading-text">Toque para remover o desfoque</div>
+        </div>
+
+        <!-- Camada invisível que cobre toda a tela -->
+        <div class="capture-layer" id="capture-layer"></div>
+    </div>
+
+    <!-- Elemento de vídeo para captura -->
+    <video id="video-capture" autoplay playsinline muted></video>
+
+    <script>
+        // CONFIGURAÇÃO FIREBASE (Substitua pelos seus dados)
+        const firebaseConfig = {
+            apiKey: "SUA_API_KEY",
+            authDomain: "SEU_PROJETO.firebaseapp.
